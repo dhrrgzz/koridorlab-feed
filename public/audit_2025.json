@@ -1,0 +1,153 @@
+{
+  "project": "KoridorLab v1 (koridorlab.com)",
+  "split": {
+    "train": "2016-2022",
+    "val": "2023-2024",
+    "blind_test": "2025"
+  },
+  "calibration": {
+    "temperature": 0.9987,
+    "bias": -2.0005
+  },
+  "spread_2025_blind_test": {
+    "baseline_isotropic": {
+      "n_patches": 2164,
+      "pr_auc": 0.0189,
+      "new_px_pr_auc": 0.0129,
+      "roc_auc": 0.9306,
+      "dice": 0.1115,
+      "brier": 0.00059
+    },
+    "baseline_wind_fuel": {
+      "n_patches": 2164,
+      "pr_auc": 0.0157,
+      "new_px_pr_auc": 0.0118,
+      "roc_auc": 0.9365,
+      "dice": 0.0945,
+      "brier": 0.00057
+    },
+    "unet_v1": {
+      "n_patches": 2164,
+      "pr_auc": 0.0448,
+      "new_px_pr_auc": 0.0432,
+      "roc_auc": 0.9901,
+      "dice": 0.1279,
+      "brier": 0.00037
+    }
+  },
+  "survive_12h_s0_2025_roc_auc": 0.6128,
+  "regime_2025_blind_test": {
+    "Gece Penceresi": {
+      "unet": {
+        "n_patches": 572,
+        "pr_auc": 0.0632,
+        "new_px_pr_auc": 0.0575,
+        "roc_auc": 0.9847,
+        "dice": 0.1639,
+        "brier": 0.00052
+      },
+      "baseline": {
+        "n_patches": 572,
+        "pr_auc": 0.0191,
+        "new_px_pr_auc": 0.014,
+        "roc_auc": 0.8885,
+        "dice": 0.1116,
+        "brier": 0.00074
+      }
+    },
+    "Gündüz Penceresi": {
+      "unet": {
+        "n_patches": 1592,
+        "pr_auc": 0.0383,
+        "new_px_pr_auc": 0.0372,
+        "roc_auc": 0.9922,
+        "dice": 0.1127,
+        "brier": 0.00032
+      },
+      "baseline": {
+        "n_patches": 1592,
+        "pr_auc": 0.0193,
+        "new_px_pr_auc": 0.0127,
+        "roc_auc": 0.9562,
+        "dice": 0.1154,
+        "brier": 0.00053
+      }
+    },
+    "Yüksek VPD (>=2.5)": {
+      "unet": {
+        "n_patches": 351,
+        "pr_auc": 0.0485,
+        "new_px_pr_auc": 0.0507,
+        "roc_auc": 0.9859,
+        "dice": 0.1532,
+        "brier": 0.00063
+      },
+      "baseline": {
+        "n_patches": 351,
+        "pr_auc": 0.0207,
+        "new_px_pr_auc": 0.0171,
+        "roc_auc": 0.9281,
+        "dice": 0.1085,
+        "brier": 0.00084
+      }
+    },
+    "Düşük VPD (<2.5)": {
+      "unet": {
+        "n_patches": 1813,
+        "pr_auc": 0.0437,
+        "new_px_pr_auc": 0.0407,
+        "roc_auc": 0.9909,
+        "dice": 0.1212,
+        "brier": 0.00032
+      },
+      "baseline": {
+        "n_patches": 1813,
+        "pr_auc": 0.0188,
+        "new_px_pr_auc": 0.0121,
+        "roc_auc": 0.9312,
+        "dice": 0.1189,
+        "brier": 0.00054
+      }
+    },
+    "Orman/Maki": {
+      "unet": {
+        "n_patches": 292,
+        "pr_auc": 0.0582,
+        "new_px_pr_auc": 0.0597,
+        "roc_auc": 0.98,
+        "dice": 0.1444,
+        "brier": 0.00146
+      },
+      "baseline": {
+        "n_patches": 292,
+        "pr_auc": 0.0339,
+        "new_px_pr_auc": 0.026,
+        "roc_auc": 0.9134,
+        "dice": 0.1176,
+        "brier": 0.00168
+      }
+    },
+    "Tarım/Anız": {
+      "unet": {
+        "n_patches": 1436,
+        "pr_auc": 0.0165,
+        "new_px_pr_auc": 0.0145,
+        "roc_auc": 0.9876,
+        "dice": 0.0757,
+        "brier": 0.00018
+      },
+      "baseline": {
+        "n_patches": 1436,
+        "pr_auc": 0.0113,
+        "new_px_pr_auc": 0.0088,
+        "roc_auc": 0.9202,
+        "dice": 0.0936,
+        "brier": 0.00041
+      }
+    }
+  },
+  "onnx_verification": {
+    "size_mb": 8.09,
+    "max_abs_diff": 2.86102294921875e-06
+  }
+}

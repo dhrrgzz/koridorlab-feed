@@ -1,0 +1,27 @@
+name: KoridorLab Live Feed (3h)
+on:
+  schedule:
+    - cron: "0 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy pandas requests scipy scikit-image shapely pyproj onnxruntime lightgbm
+      - env:
+          FIRMS_MAP_KEY: ${{ secrets.FIRMS_MAP_KEY }}
+          FIRMS_DAYS: "1"
+        run: python scripts/update_live_feed.py
+      - run: |
+          git config user.name "koridorlab-bot"
+          git config user.email "bot@koridorlab.com"
+          git add public/live_feed.json
+          git diff --staged --quiet || (git commit -m "chore: update live_feed.json" && git push)
