@@ -12,6 +12,8 @@ from skimage import measure
 from shapely.geometry import shape, Point
 from shapely.prepared import prep
 from pyproj import Transformer
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 FIRMS_KEY  = os.environ["FIRMS_MAP_KEY"].strip()
 LOOKBACK_D = int(os.environ.get("FIRMS_DAYS", "1"))  # Canlı: 1 gün (24s), test için 5 verilebilir
