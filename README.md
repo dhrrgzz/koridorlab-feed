@@ -1,15 +1,15 @@
 # KoridorLab v1 — Automated Wildfire Spread & Triage Feed (Türkiye)
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25419748.svg)](https://doi.org/10.5281/zenodo.25419748)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25508192.svg)](https://doi.org/10.5281/zenodo.25508192)
 [![Live Feed Workflow](https://github.com/dhrrgzz/koridorlab-feed/actions/workflows/update-feed.yml/badge.svg)](https://github.com/dhrrgzz/koridorlab-feed/actions/workflows/update-feed.yml)
 [![Platform](https://img.shields.io/badge/Platform-koridorlab.com-C84B1F)](https://koridorlab.com)
 [![License: CC BY 4.0](https://img.shields.io/badge/License-CC%20BY%204.0-4A6B5D.svg)](https://creativecommons.org/licenses/by/4.0/)
 
-**KoridorLab v1** is an open-data reproducibility audit and zero-cost, CPU-deployable dual-engine system for **12-hour directional wildfire spread forecasting** and **first-pass thermal anomaly triage** across Türkiye.
+**KoridorLab v1** is an experimental open-data, CPU-deployable system for **12-hour wildfire spread** and **first-pass thermal anomaly triage** across Türkiye. The corrected preprint is v1.1; the frozen models are still v1.
 
-Every **3 hours**, a GitHub Actions CPU runner ingests near-real-time satellite thermal detections (**NASA FIRMS `VIIRS_NOAA20_NRT`**) and 6-hour fire-weather forecasts (**Open-Meteo**), filters cross-border detections and **583 persistent industrial heat sources**, runs frozen **LightGBM** + **17-channel Attention U-Net (8.09 MB ONNX)** models over a 375 m national terrain/fuel grid, and publishes calibrated GeoJSON probability corridors consumed directly by [**koridorlab.com**](https://koridorlab.com).
+Every **3 hours**, a GitHub Actions CPU runner ingests near-real-time satellite thermal detections (**NASA FIRMS `VIIRS_NOAA20_NRT`**) and 6-hour fire-weather forecasts (**Open-Meteo**), filters cross-border detections and **583 persistent heat cells (1 km², mostly industrial)**, runs frozen **LightGBM** + **17-channel Attention U-Net (8.09 MB ONNX)** models over a 375 m national terrain/fuel grid, and publishes GeoJSON model-score corridors consumed directly by [**koridorlab.com**](https://koridorlab.com).
 
-> **Türkçe Özet:** KoridorLab v1, Türkiye için tamamen açık uydu ve meteoroloji verileriyle eğitilmiş, sunucu maliyetsiz, CPU üzerinde her 3 saatte bir otomatik çalışan 12 saatlik yangın yayılım koridoru ve termal anomali ayrıştırma (orman / anız / sanayi) motorudur.
+> **Türkçe Özet:** KoridorLab v1, Türkiye için tamamen açık uydu ve meteoroloji verileriyle eğitilmiş, sunucu maliyetsiz, CPU üzerinde yaklaşık 3 saatte bir çalışan deneysel 12 saatlik yangın yayılım koridoru ve termal anomali ayrıştırma (orman / anız / sanayi) motorudur.
 
 ---
 
@@ -19,35 +19,40 @@ All public outputs are served directly via GitHub Raw (CORS-friendly, no API key
 
 | Endpoint | Description | Update Cadence |
 | :--- | :--- | :--- |
-| [`public/live_feed.json`](https://raw.githubusercontent.com/dhrrgzz/koridorlab-feed/main/public/live_feed.json) | Active filtered Türkiye thermal clusters + calibrated 12h spread corridor polygons | Every 3 hours (automated) |
+| [`public/live_feed.json`](https://raw.githubusercontent.com/dhrrgzz/koridorlab-feed/main/public/live_feed.json) | Active filtered Türkiye thermal clusters + 12h spread corridor polygons | Every 3 hours (automated) |
 | [`public/archive_2025_demo.json`](https://raw.githubusercontent.com/dhrrgzz/koridorlab-feed/main/public/archive_2025_demo.json) | Curated 2025 summer blind-test archive (for off-season map exploration) | Frozen v1 release |
-| [`public/audit_2025.json`](https://raw.githubusercontent.com/dhrrgzz/koridorlab-feed/main/public/audit_2025.json) | Exact 2025 blind-test benchmark metrics & regime stratifications | Frozen v1 release |
+| [`public/audit_2025.json`](https://raw.githubusercontent.com/dhrrgzz/koridorlab-feed/main/public/audit_2025.json) | v1.0 test summary, kept as released. Its "nocturnal" group and gains over hand-set baselines are superseded by the v1.1 preprint | Frozen v1 release |
 
 ---
 
-## 2025 Blind-Test Benchmark (Strict Chronological Split)
+## 2025 Test Results (v1.1 preprint)
 
-All models were trained strictly on **2016–2022**, validated and calibrated on **2023–2024**, and evaluated untouched on the **2025 blind test year** (homogeneous S-NPP VIIRS 375 m + ERA5-Land + GLO-30 DEM + ESA WorldCover + EFFIS).
+Trained on 2012–2022 archives (spread patches from 2016), tuned on 2023–2024, tested on 2025 with S-NPP VIIRS and ERA5-Land. Brackets are 95% bootstrap intervals. The v1.1 analyses reuse the 2025 test year and are not a new blind test.
 
-### Engine 1: First-Pass Risk Triage (`LightGBM`, $N=10,672$ unseen 2025 events)
+### Event triage (LightGBM, 10,672 events)
 
-| Target (2025 Positives) | Baseline (FRP + Pixels) | **KoridorLab LightGBM** | ROC-AUC | Brier |
-| :--- | :---: | :---: | :---: | :---: |
-| **Escape ≥ 50 ha** ($n=393$) | PR-AUC `0.3691` | **PR-AUC `0.5335` (+44.5%)** | **0.9183** | 0.02380 |
-| **Nocturnal Survival** ($n=133$) | PR-AUC `0.2838` | **PR-AUC `0.3540` (+24.7%)** | **0.9261** | 0.00963 |
+| Target | Thermal-only baseline PR-AUC | LightGBM PR-AUC, no leak | ROC-AUC |
+| :--- | :---: | :---: | :---: |
+| Escape ≥ 50 ha (393 positives) | 0.369 | 0.467 (0.378–0.530) | 0.893 |
+| Day-and-night persistence (133 positives) | 0.284 | 0.319 (0.172–0.444), gain not clear | 0.915 |
 
-### Engine 2: 12-Hour Spatial Spread Corridors (`Attention U-Net v1`, $N=2,164$ blind 2025 patches)
+The released LightGBM files are the v1.0 models. Their training used `ag_frac` computed from all detections of an event, including later ones, which raised the v1.0 scores to 0.534 and 0.354. The scores above come from refitted models.
 
-| Model | Overall PR-AUC | **New-Pixel PR-AUC ($m_0<0.5$)** | Gain vs. Baseline | ROC-AUC | Brier |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| Baseline 1: Isotropic Persistence | 0.0189 | 0.0129 | 1.00× | 0.9306 | 0.00059 |
-| Baseline 2: Wind + Fuel Advection | 0.0157 | 0.0118 | 0.91× | 0.9365 | 0.00057 |
-| **KoridorLab Attention U-Net v1** | **0.0448** | **0.0432** | **3.35×** | **0.9901** | **0.00037** |
+### 12-hour spread (Attention U-Net v1, 2,164 patches)
 
-* **Nocturnal Window Highlight ($N=572$):** New-Pixel PR-AUC **`0.0575`** vs. `0.0140` isotropic baseline (**4.11× gain**).
-* **Forest / Maquis Highlight ($N=292$):** New-Pixel PR-AUC **`0.0597`** vs. `0.0260` (**2.30× gain**).
-* **EFFIS Area Calibration:** Single-satellite VIIRS footprints underestimate EFFIS burned area by a median factor of **3.34×** (IQR: `1.61×–8.82×`).
-* **Operational Sensor Transition:** Following NASA's permanent retirement of `VIIRS_SNPP_NRT` on **2 November 2026**, live operational ingestion seamlessly transitioned to **`VIIRS_NOAA20_NRT`**, preserving identical 375 m single-satellite overpass geometry.
+| Group | Tuned wind baseline | U-Net new-pixel PR-AUC | Ratio |
+| :--- | :---: | :---: | :---: |
+| All patches | 0.024 | 0.043 | 1.8× (1.4–2.4) |
+| Fires that continued (742) | 0.039 | 0.058 | 1.5× (1.1–1.9) |
+
+**Withdrawn from v1.0:** the 4.11× "nocturnal window" gain, the 3.35× headline gain (measured against a hand-set baseline) and the 3.34× burned-area factor.
+
+### Live feed limits
+
+- The live feed uses NOAA-20 detections and Open-Meteo forecasts. Its accuracy has **not** been measured; the 2025 scores should not be assumed to hold.
+- Since feed schema 1.1, live inputs follow the training definitions more closely: nominal/high-confidence detections, 1.5 km linking, first-pass features, recurrent-agriculture cells, component-wise wind averaging and roughly 0–7 cm soil moisture.
+- `effis_calibrated_median` and `effis_iqr` remain only for older clients and now repeat the raw VIIRS pixel area.
+- Detections within 1.5 km of a persistent heat cell are removed, so a real fire near such a site can be missed.
 
 ---
 
@@ -62,7 +67,8 @@ koridorlab-feed/
 │   ├── koridorlab_lgbm_escape_50ha.txt    # Frozen LightGBM 50+ ha escape classifier
 │   ├── koridorlab_lgbm_nocturnal_survival.txt # Frozen LightGBM nocturnal survival classifier
 │   ├── tr_statik_375m.npz                 # 375 m national DEM, slope, gradients & fuel grid (EPSG:3035)
-│   ├── industrial_mask.csv                # 583 persistent industrial heat sources (1.5 km exclusion)
+│   ├── industrial_mask.csv                # 583 persistent heat cells (1.5 km exclusion)
+│   ├── recurring_ag_cells.csv             # 22,080 recurrent cells learned from 2012–2022
 │   └── turkey_border.geojson              # Buffered national boundary mask
 ├── scripts/
 │   └── update_live_feed.py                # End-to-end NOAA-20 + Open-Meteo inference & GeoJSON builder
@@ -79,19 +85,19 @@ koridorlab-feed/
 If you use the KoridorLab v1 dataset audit, industrial exclusion mask, frozen weights, or live feed schema, please cite the Zenodo preprint:
 
 **APA:**
-> Atican, F. (2026). *KoridorLab v1: An Open-Data Reproducibility Audit and CPU-Deployable Dual-Engine System for 12-Hour Wildfire Spread and Thermal Anomaly Triage in Türkiye (2016–2025)*. Zenodo. https://doi.org/10.5281/zenodo.25419748
+> Atican, F. (2026). *KoridorLab v1.1: An Open-Data Audit and Experimental CPU-Deployable System for 12-Hour Wildfire Spread and Thermal-Anomaly Triage in Türkiye*. Zenodo. https://doi.org/10.5281/zenodo.25508192
 
 **BibTeX:**
 ```bibtex
 @misc{atican2026koridorlab,
   author       = {Atican, Fehmi},
-  title        = {{KoridorLab v1: An Open-Data Reproducibility Audit and CPU-Deployable Dual-Engine System for 12-Hour Wildfire Spread and Thermal Anomaly Triage in Türkiye (2016--2025)}},
+  title        = {{KoridorLab v1.1: An Open-Data Audit and Experimental CPU-Deployable System for 12-Hour Wildfire Spread and Thermal-Anomaly Triage in Türkiye}},
   month        = dec,
   year         = 2026,
   publisher    = {Zenodo},
-  version      = {1.0.0},
-  doi          = {10.5281/zenodo.25419748},
-  url          = {[https://doi.org/10.5281/zenodo.25419748](https://doi.org/10.5281/zenodo.25419748)}
+  version      = {1.1.0},
+  doi          = {10.5281/zenodo.25508192},
+  url          = {https://doi.org/10.5281/zenodo.25508192}
 }
 ```
 

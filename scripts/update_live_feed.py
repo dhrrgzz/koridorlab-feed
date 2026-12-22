@@ -43,6 +43,10 @@ tr_prep = prep(shape(tr_data["features"][0]["geometry"]).buffer(0.03))
 ind_df = pd.read_csv(ASSETS_DIR / "industrial_mask.csv")
 ind_tree = cKDTree(np.column_stack([ind_df["x_m"].values, ind_df["y_m"].values])) if len(ind_df) > 0 else None
 
+# Yinelenen tarım hücreleri (2012-2022, 1 km): eğitimdeki ag_frac tanımı
+ag_df = pd.read_csv(ASSETS_DIR / "recurring_ag_cells.csv")
+ag_cells = set(zip(ag_df["cell_x"], ag_df["cell_y"]))
+
 # 2) NASA FIRMS (NOAA-20 VIIRS NRT — S-NPP 2 Kasım 2026'da durdurulduğu için güncel sensör)
 url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{FIRMS_KEY}/VIIRS_NOAA20_NRT/{TR_BBOX}/{LOOKBACK_D}"
 resp = requests.get(url, timeout=30)
@@ -55,6 +59,11 @@ df = pd.read_csv(StringIO(txt)) if txt else pd.DataFrame()
 n_raw = len(df)
 n_out_tr = 0
 n_ind = 0
+
+if not df.empty:
+    # Eğitimde yalnız nominal ve yüksek güvenli tespitler kullanıldı
+    df = df[df["confidence"].astype(str).str.lower().str[0].isin(["n", "h"])].copy().reset_index(drop=True)
+n_low_conf = n_raw - len(df)
 
 if not df.empty:
     # (a) Türkiye sınırı filtresi
@@ -77,19 +86,22 @@ def fetch_open_meteo(lat, lon):
         "https://api.open-meteo.com/v1/forecast",
         params={
             "latitude": round(lat, 4), "longitude": round(lon, 4),
-            "hourly": "temperature_2m,dew_point_2m,wind_speed_10m,wind_direction_10m,soil_moisture_0_to_1cm",
+            "hourly": "temperature_2m,dew_point_2m,wind_speed_10m,wind_direction_10m,soil_moisture_0_to_1cm,soil_moisture_1_to_3cm,soil_moisture_3_to_9cm",
             "wind_speed_unit": "ms", "forecast_hours": 6, "timezone": "UTC",
         },
         timeout=15,
     ).json()["hourly"]
     t_c   = float(np.nanmean(r["temperature_2m"]))
     td_c  = float(np.nanmean(r["dew_point_2m"]))
-    w_spd = float(np.nanmean(r["wind_speed_10m"]))
-    w_dir = float(np.nanmean(r["wind_direction_10m"]))
-    sm_vals = [v for v in r.get("soil_moisture_0_to_1cm", []) if v is not None]
-    swvl = float(np.mean(sm_vals)) if sm_vals else 0.15
-    rad = math.radians(w_dir)
-    u10, v10 = -w_spd * math.sin(rad), -w_spd * math.cos(rad)
+    # Rüzgâr yönü derece olarak ortalanamaz (350° ile 10° → 180° çıkar); bileşenler ortalanır
+    spd = np.array(r["wind_speed_10m"], dtype=float)
+    rad = np.radians(np.array(r["wind_direction_10m"], dtype=float))
+    u10, v10 = float(np.nanmean(-spd * np.sin(rad))), float(np.nanmean(-spd * np.cos(rad)))
+    w_spd = math.hypot(u10, v10)
+    # Eğitimdeki ERA5-Land 0-7 cm katmanına derinlik ağırlıklı yaklaşım
+    layers = [(1, "soil_moisture_0_to_1cm"), (2, "soil_moisture_1_to_3cm"), (4, "soil_moisture_3_to_9cm")]
+    sm = [(w, np.mean([v for v in r.get(k, []) if v is not None])) for w, k in layers if any(v is not None for v in r.get(k, []))]
+    swvl = float(sum(w * v for w, v in sm) / sum(w for w, _ in sm)) if sm else 0.15
     es = 0.6108 * math.exp(17.27 * t_c / (t_c + 237.3))
     ea = 0.6108 * math.exp(17.27 * td_c / (td_c + 237.3))
     return {
@@ -122,7 +134,7 @@ if not df.empty:
     df["age_h"] = (ref_t - df["dt"]).dt.total_seconds() / 3600.0
 
     pts = np.column_stack([df["x_m"].values, df["y_m"].values])
-    pairs = cKDTree(pts).query_pairs(r=3000.0)
+    pairs = cKDTree(pts).query_pairs(r=1500.0)  # eğitimdeki olay bağlama mesafesi
     parent = list(range(len(df)))
     def find(i):
         while parent[i] != i:
@@ -168,7 +180,9 @@ if not df.empty:
 
         dem, slp = static["dem"][r0:r1, c0:c1], static["slope"][r0:r1, c0:c1]
         wsa = met["u10"] * static["dz_dx"][r0:r1, c0:c1] + met["v10"] * static["dz_dy"][r0:r1, c0:c1]
-        is_night = 1.0 if ((now_utc.hour + 6) % 24 >= 17 or (now_utc.hour + 6) % 24 <= 4) else 0.0
+        # Eğitimde 15. kanal: adımın ilk tespiti + 6 saat, 17:00-04:59 UTC (gerçek gece bayrağı değildir)
+        mid_h = (g_now["dt"].min() + pd.Timedelta(hours=6)).hour
+        window_flag = 1.0 if (mid_h >= 17 or mid_h <= 4) else 0.0
 
         X = np.zeros((1, 17, PATCH_SIZE, PATCH_SIZE), dtype=np.float32)
         X[0, 0], X[0, 1], X[0, 2] = m0, frp0 / 5.0, mprev
@@ -180,7 +194,7 @@ if not df.empty:
         X[0, 9], X[0, 10], X[0, 11] = (met["t_c"] - 25.0) / 15.0, met["vpd"] / 5.0, met["swvl1"] * 2.0
         X[0, 12], X[0, 13] = met["u10"] / 10.0, met["v10"] / 10.0
         X[0, 14] = np.clip(wsa / 2.0, -3.0, 3.0)
-        X[0, 15] = is_night
+        X[0, 15] = window_flag
         X[0, 16] = np.exp(-distance_transform_edt(~(m0 > 0.5)) / 8.0)
 
         sp_log, aux_log = ort_sess.run(None, {"input_patch": X})
@@ -191,13 +205,24 @@ if not df.empty:
         f_tree, f_shrub, f_crop = float(X[0, 5][fmask].mean()), float(X[0, 6][fmask].mean()), float(X[0, 7][fmask].mean())
         f_urb = float(X[0, 8][24:40, 24:40].mean())
 
+        # LightGBM yalnız ilk 2 saatin tespitleriyle ve merkez çevresindeki 3x3 / 9x9 hücreyle eğitildi
+        g1 = g[g["dt"] <= g["dt"].min() + pd.Timedelta(hours=2)]
+        c1 = int(np.clip(round((float(g1["x_m"].mean()) - xmin) / res_m), 4, W_grid - 5))
+        r1c = int(np.clip(round((ymax - float(g1["y_m"].mean())) / res_m), 4, H_grid - 5))
+        around = lambda k, h: float(static[k][r1c - h:r1c + h + 1, c1 - h:c1 + h + 1].mean())
+        first_night = int((g1["daynight"] == "N").mean() >= 0.5)
+        ag_frac = float(np.mean([(int(x // 1000), int(y // 1000)) in ag_cells for x, y in zip(g1["x_m"], g1["y_m"])]))
+        n_px1 = len(set(zip((g1["x_m"] // 375).astype(int), (g1["y_m"] // 375).astype(int))))
+        month = g1["dt"].min().month
+        wsa1 = met["u10"] * float(static["dz_dx"][r1c, c1]) + met["v10"] * float(static["dz_dy"][r1c, c1])
+
         lgb_row = np.array([[
-            len(g_now), int(m0.sum()), float(g_now["frp"].sum()), float(g_now["frp"].max()),
-            float(g_now["frp"].mean()), float(g_now["bright_ti4"].mean()), int(is_night),
-            f_crop, math.sin(2*math.pi*now_utc.month/12.0), math.cos(2*math.pi*now_utc.month/12.0),
+            len(g1), n_px1, float(g1["frp"].sum()), float(g1["frp"].max()),
+            float(g1["frp"].mean()), float(g1["bright_ti4"].max()), first_night,
+            ag_frac, math.sin(2*math.pi*month/12.0), math.cos(2*math.pi*month/12.0),
             met["t_c"], met["rh"], met["vpd"], met["swvl1"], met["u10"], met["v10"], met["w_spd"],
-            float(dem[32, 32]), float(slp[32, 32]), float(wsa[32, 32]),
-            f_tree, f_shrub, f_crop, f_urb,
+            float(static["dem"][r1c, c1]), float(static["slope"][r1c, c1]), wsa1,
+            around("frac_tree", 1), around("frac_shrub", 1), around("frac_crop", 1), around("frac_urban", 4),
         ]], dtype=np.float32)
 
         p_esc_lgb  = float(lgb_esc.predict(lgb_row)[0])
@@ -219,12 +244,13 @@ if not df.empty:
                     "nocturnal_survival_prob": round(p_noct_lgb, 3),
                     "survive_12h_prob": round(p_surv_unet, 3),
                     "peak_spread_prob": round(float(prob_map.max()), 3),
-                    "is_night_window": bool(is_night > 0.5),
+                    "is_night_window": bool(g_now.loc[g_now["dt"].idxmax(), "daynight"] == "N"),
                 },
                 "area_estimate_ha": {
                     "viirs_raw": round(raw_ha, 1),
-                    "effis_calibrated_median": round(raw_ha * 3.34),
-                    "effis_iqr": [round(raw_ha * 1.61), round(raw_ha * 8.82)],
+                    # 3,34 katsayısı v1.1'de geri çekildi. Alan adları eski istemciler için duruyor, değer ham alandır.
+                    "effis_calibrated_median": round(raw_ha, 1),
+                    "effis_iqr": [round(raw_ha, 1), round(raw_ha, 1)],
                 },
                 "weather": {
                     "temp_c": round(met["t_c"], 1), "vpd_kpa": round(met["vpd"], 2),
@@ -251,23 +277,26 @@ n_pts = sum(1 for f in features if f["properties"]["layer"] == "active_fire_poin
 feed = {
     "type": "FeatureCollection",
     "metadata": {
-        "schema_version": "1.0-live",
+        "schema_version": "1.1-live",
         "updated_utc": now_utc.isoformat(),
         "sensor": "VIIRS_NOAA20_NRT",
         "model": "KoridorLab v1 (Attention U-Net 17ch ONNX + LightGBM)",
         "pipeline_filter_stats": {
             "raw_firms_detections": n_raw,
+            "filtered_low_confidence": n_low_conf,
             "filtered_outside_turkey": n_out_tr,
             "filtered_industrial_583": n_ind,
             "active_fire_clusters": n_pts,
         },
         "disclaimer_tr": "Açık uydu verisine dayalı deneysel bilimsel tahmin katmanıdır. Resmî ihbar ve tahliye kararları için yalnızca OGM / AFAD / 112 esas alınmalıdır.",
+        "area_note": "Alanlar ham VIIRS piksel alanıdır; EFFIS düzeltme katsayısı (3,34) v1.1'de geri çekildi.",
         "live_audit_summary": {
+            "source": "10.5281/zenodo.25508192 (2025 S-NPP testi; canlı NOAA-20 akışı için ölçülmedi)",
             "blind_test_year": 2025,
             "spread_pr_auc": 0.0448, "baseline_pr_auc": 0.0189,
-            "new_pixel_pr_auc": 0.0432, "new_pixel_gain_x": 3.35,
-            "night_gain_x": 4.11, "roc_auc": 0.9901, "brier_score": 0.00037,
-            "lgbm_escape_roc_auc": 0.9183, "lgbm_nocturnal_roc_auc": 0.9261,
+            "new_pixel_pr_auc": 0.0432, "new_pixel_gain_x": 1.78,
+            "night_gain_x": 1.45, "roc_auc": 0.9901, "brier_score": 0.00037,
+            "lgbm_escape_roc_auc": 0.893, "lgbm_nocturnal_roc_auc": 0.915,
         },
     },
     "features": features,
