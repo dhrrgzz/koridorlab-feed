@@ -12,6 +12,8 @@ from skimage import measure
 from shapely.geometry import shape, Point
 from shapely.prepared import prep
 from pyproj import Transformer
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 FIRMS_KEY  = os.environ["FIRMS_MAP_KEY"].strip()
 LOOKBACK_D = int(os.environ.get("FIRMS_DAYS", "1"))  # Canlı: 1 gün (24s), test için 5 verilebilir
@@ -48,13 +50,19 @@ ag_df = pd.read_csv(ASSETS_DIR / "recurring_ag_cells.csv")
 ag_cells = set(zip(ag_df["cell_x"], ag_df["cell_y"]))
 
 # 2) NASA FIRMS (NOAA-20 VIIRS NRT — S-NPP 2 Kasım 2026'da durdurulduğu için güncel sensör)
-url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{FIRMS_KEY}/VIIRS_NOAA20_NRT/{TR_BBOX}/{LOOKBACK_D}"
+# FIRMS "1 gün"ü UTC takvim günü sayar; gece yarısından sonra harita boşalmasın diye 2 gün istenip son 24 saat seçilir
+req_days = 2 if LOOKBACK_D == 1 else LOOKBACK_D
+url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{FIRMS_KEY}/VIIRS_NOAA20_NRT/{TR_BBOX}/{req_days}"
 resp = requests.get(url, timeout=30)
 resp.raise_for_status()
 txt = resp.text.strip()
 if txt.startswith("Invalid") or (txt and "latitude" not in txt.splitlines()[0].lower()):
     raise ValueError(f"FIRMS API hatası: {txt[:200]}")
 df = pd.read_csv(StringIO(txt)) if txt else pd.DataFrame()
+
+if not df.empty and LOOKBACK_D == 1:
+    acq = pd.to_datetime(df["acq_date"].astype(str) + " " + df["acq_time"].astype(str).str.zfill(4), format="%Y-%m-%d %H%M", utc=True)
+    df = df[acq >= pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=24)].copy().reset_index(drop=True)
 
 n_raw = len(df)
 n_out_tr = 0
@@ -81,8 +89,12 @@ if not df.empty:
         n_ind = int((~keep).sum())
         df = df[keep].copy().reset_index(drop=True)
 
+# Tek bir hava isteğinin zaman aşımı bütün güncellemeyi durdurmasın; hata sürerse yine de yükselir
+http = requests.Session()
+http.mount("https://api.open-meteo.com", HTTPAdapter(max_retries=Retry(total=3, backoff_factor=2, status_forcelist=[429, 500, 502, 503, 504])))
+
 def fetch_open_meteo(lat, lon):
-    r = requests.get(
+    resp = http.get(
         "https://api.open-meteo.com/v1/forecast",
         params={
             "latitude": round(lat, 4), "longitude": round(lon, 4),
@@ -90,7 +102,9 @@ def fetch_open_meteo(lat, lon):
             "wind_speed_unit": "ms", "forecast_hours": 6, "timezone": "UTC",
         },
         timeout=15,
-    ).json()["hourly"]
+    )
+    resp.raise_for_status()
+    r = resp.json()["hourly"]
     t_c   = float(np.nanmean(r["temperature_2m"]))
     td_c  = float(np.nanmean(r["dew_point_2m"]))
     # Rüzgâr yönü derece olarak ortalanamaz (350° ile 10° → 180° çıkar); bileşenler ortalanır
